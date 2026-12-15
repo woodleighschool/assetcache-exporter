@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/alecthomas/kingpin/v2"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/collectors"
 	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/exporter-toolkit/bootstrap"
@@ -34,8 +32,7 @@ func main() {
 }
 
 func newMetricsHandler(b *bootstrap.Bootstrap) (http.Handler, error) {
-	registry := prometheus.NewRegistry()
-	registry.MustRegister(
+	b.Registry.MustRegister(
 		versioncollector.NewCollector("assetcache_exporter"),
 		assetcache.NewCollector(
 			assetcache.NewStatusSource(),
@@ -44,18 +41,6 @@ func newMetricsHandler(b *bootstrap.Bootstrap) (http.Handler, error) {
 			b.Logger,
 		),
 	)
-	if !b.DisableExporterMetrics {
-		registry.MustRegister(
-			collectors.NewGoCollector(),
-			collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		)
-	}
 
-	handler := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
-		MaxRequestsInFlight: b.MaxRequests,
-	})
-	if !b.DisableExporterMetrics {
-		handler = promhttp.InstrumentMetricHandler(registry, handler)
-	}
-	return handler, nil
+	return promhttp.HandlerFor(b.Registry, promhttp.HandlerOpts{}), nil
 }
