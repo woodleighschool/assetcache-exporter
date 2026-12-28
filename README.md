@@ -5,15 +5,11 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/woodleighschool/assetcache-exporter?logo=go)](https://github.com/woodleighschool/assetcache-exporter/blob/main/go.mod)
 [![License](https://img.shields.io/github/license/woodleighschool/assetcache-exporter)](https://github.com/woodleighschool/assetcache-exporter/blob/main/LICENSE)
 
-Prometheus exporter for Apple Content Caching. It reads current status from `AssetCacheManagerUtil` and Apple's local metrics database, then serves both at `/metrics`.
-
-Each scrape reads the two Apple sources independently, so one can fail without hiding metrics from the other.
+Prometheus exporter for Apple Content Caching status and usage on macOS.
 
 ## 🚀 Usage
 
-Download the macOS `.pkg` from the [latest release](https://github.com/woodleighschool/assetcache-exporter/releases/latest). It installs `assetcache_exporter` in `/usr/local/bin` and a system LaunchDaemon in `/Library/LaunchDaemons`. The service runs as the macOS `_assetcache` account on `:9200`; installation loads it immediately, and launchd keeps it running.
-
-Prometheus can scrape the Mac directly:
+The [macOS package](https://github.com/woodleighschool/assetcache-exporter/releases/latest) installs `/usr/local/bin/assetcache_exporter` and bootstraps its LaunchDaemon. The exporter runs as `_assetcache` on port `9200`.
 
 ```yaml
 scrape_configs:
@@ -35,6 +31,8 @@ A Grafana dashboard is available in [`dashboard.json`](dashboard.json).
 
 ## 📈 Metrics
 
+Each scrape of `/metrics` reads `AssetCacheManagerUtil` and `Metrics.db` independently. If either fails, metrics from the other remain available.
+
 | Metric                                       | Meaning                                                   |
 | -------------------------------------------- | --------------------------------------------------------- |
 | `assetcache_active`                          | Whether Apple reports Content Caching as active           |
@@ -52,26 +50,12 @@ A Grafana dashboard is available in [`dashboard.json`](dashboard.json).
 | `assetcache_metrics_db_up`                   | Whether `Metrics.db` was readable and compatible          |
 | `assetcache_scrape_success`                  | Whether both sources succeeded                            |
 
-Interval observations are gauges. Apple can omit zero rows while idle, so an old interval timestamp does not itself mean collection failed.
+Apple can omit idle intervals from `Metrics.db`. Check `assetcache_metrics_db_up` before treating an old timestamp as a collection failure. The exporter opens `/Library/Application Support/Apple/AssetCache/Metrics/Metrics.db` read-only.
 
-The TCP check uses the reported `Port` and the first `PrivateAddresses` entry that is still assigned to a local interface. IPv6 link-local addresses require a zone. It connects and immediately closes without sending a request, using the time remaining in the status collection timeout. A successful connection establishes local TCP connectivity only; it does not verify content delivery or reachability from clients.
+`assetcache_tcp_connect_success` is `0` if the connection failed and absent if the exporter skipped the check. The exporter tries the first reported address still assigned to the Mac, using the remaining status timeout. It skips the check if caching is inactive, there's no usable address or port, or the timeout has expired.
 
-`assetcache_tcp_connect_success` is 1 for a successful connection and 0 for a failed attempt. It is absent when status collection fails, the service is inactive, the port is missing or outside 1–65535, no reported address is usable locally, or the status timeout has already expired. An absent check is not a failed connection. `assetcache_listen_port` preserves the reported value, including zero, and is absent when Apple omits it. The TCP result does not affect `assetcache_active`, `assetcache_status_up`, `assetcache_metrics_db_up`, or `assetcache_scrape_success`.
-
-The exporter opens `/Library/Application Support/Apple/AssetCache/Metrics/Metrics.db` read-only. An incompatible schema sets `assetcache_metrics_db_up` to zero while the HTTP server and status collection continue.
+A successful connection confirms the local listener. Client reachability and content delivery need a separate check. The TCP result does not affect `assetcache_scrape_success`.
 
 ## 🧑‍💻 Development
 
-`mise run build` writes `./assetcache_exporter`. Running that binary directly does not install or load the LaunchDaemon.
-
-```bash
-mise run deps
-mise run build
-mise run test
-mise run lint
-mise run fmt-check
-```
-
-## 📄 License
-
-Licensed under the [Apache License 2.0](LICENSE).
+`mise run build` produces a macOS arm64 binary at `./assetcache_exporter`. `mise run test` uses fixtures and runs without Content Caching enabled.
